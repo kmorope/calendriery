@@ -1,0 +1,35 @@
+{
+  "name": "calendriery",
+  "private": false,
+  "version": "0.1.0",
+  "description": "Framework-agnostic vanilla calendar library",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/calendriery.umd.js",
+  "module": "./dist/calendriery.es.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/calendriery.es.js",
+      "require": "./dist/calendriery.umd.js"
+    },
+    "./style.css": "./dist/calendriery.css"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run build:lib",
+    "build:all": "npm run build:demo && npm run build:lib",
+    "build:demo": "tsc && vite build",
+    "build:lib": "rm -rf dist && npm run build:types && vite build --config vite.lib.config.ts",
+    "build:types": "tsc -p tsconfig.lib.json",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vite": "^8.0.1"
+  }
+}
