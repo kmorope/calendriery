@@ -18,6 +18,29 @@ const calendar = new Calendriery(document.getElementById('calendar'), {
     // open your modal/form with native Date values
     console.log('Create event from', start, 'to', end);
   },
+  onNavigate: (date, view, action) => {
+    console.log('navigate', action, view, date);
+  },
+});`;
+
+export const eventCustomizationExample = `const calendar = new Calendriery(root, {
+  minDate: new Date('2026-04-01'),
+  maxDate: new Date('2026-05-15'),
+  eventPropGetter: (event, view) => ({
+    className: event.meta?.priority === 'high' ? 'my-event--high' : '',
+    attributes: {
+      'data-view': view,
+      'data-event-id': event.id,
+    },
+    style: {
+      borderRadius: '6px',
+      fontWeight: event.meta?.priority === 'high' ? '700' : '500',
+    },
+  }),
+  eventRenderer: ({ event, view, defaultLabel }) => {
+    if (view === 'agenda') return defaultLabel;
+    return \`<strong>\${event.title}</strong><small>\${view.toUpperCase()}</small>\`;
+  },
 });`;
 
 export const themeByApiExample = `const preset = {
@@ -137,6 +160,118 @@ export function CalendarReact({ events }) {
 
     return () => calendar.destroy();
   }, [events]);
+
+  return <div ref={rootRef} />;
+}`;
+
+export const reactBigCalendarCompatWrapperExample = `import { useEffect, useRef } from 'react';
+import { Calendriery } from 'calendriery';
+import 'calendriery/style.css';
+
+const VIEW_MAP = {
+  month: 'month',
+  week: 'week',
+  day: 'day',
+  agenda: 'agenda',
+};
+
+export function CalendarCompat({
+  events,
+  view = 'month',
+  date = new Date(),
+  onNavigate,
+  onView,
+  onSelectEvent,
+  onSelectSlot,
+}) {
+  const rootRef = useRef(null);
+  const calendarRef = useRef(null);
+
+  useEffect(() => {
+    if (!rootRef.current) return;
+
+    calendarRef.current = new Calendriery(rootRef.current, {
+      events,
+      initialView: VIEW_MAP[view] ?? 'month',
+      initialDate: date,
+      selectable: true,
+      onEventClick: (event) => onSelectEvent?.(event),
+      onSelectSlot: (selection) => onSelectSlot?.(selection),
+      onNavigate: (nextDate, nextView, action) =>
+        onNavigate?.(nextDate, nextView, action),
+      onView: (nextView) => onView?.(nextView),
+    });
+
+    return () => calendarRef.current?.destroy();
+  }, []);
+
+  useEffect(() => {
+    calendarRef.current?.setEvents(events);
+  }, [events]);
+
+  useEffect(() => {
+    calendarRef.current?.setDate(date);
+  }, [date]);
+
+  useEffect(() => {
+    calendarRef.current?.setView(VIEW_MAP[view] ?? 'month');
+  }, [view]);
+
+  return <div ref={rootRef} />;
+}`;
+
+export const reactBigCalendarCompatWrapperExampleJs = `import { useEffect, useRef } from 'react';
+import { Calendriery } from 'calendriery';
+import 'calendriery/style.css';
+
+const VIEW_MAP = {
+  month: 'month',
+  week: 'week',
+  day: 'day',
+  agenda: 'agenda',
+};
+
+export function CalendarCompat({
+  events,
+  view = 'month',
+  date = new Date(),
+  onNavigate,
+  onView,
+  onSelectEvent,
+  onSelectSlot,
+}) {
+  const rootRef = useRef(null);
+  const calendarRef = useRef(null);
+
+  useEffect(() => {
+    if (!rootRef.current) return;
+
+    calendarRef.current = new Calendriery(rootRef.current, {
+      events,
+      initialView: VIEW_MAP[view] ?? 'month',
+      initialDate: date,
+      selectable: true,
+      onEventClick: (event) => onSelectEvent?.(event),
+      onSelectSlot: (selection) => onSelectSlot?.(selection),
+      onNavigate: (nextDate, nextView, action) =>
+        onNavigate?.(nextDate, nextView, action),
+      onView: (nextView) => onView?.(nextView),
+    });
+
+    return () => calendarRef.current?.destroy();
+  }, []);
+
+  useEffect(() => {
+    calendarRef.current?.setEvents(events);
+  }, [events]);
+
+  useEffect(() => {
+    calendarRef.current?.setDate(date);
+  }, [date]);
+
+  useEffect(() => {
+    calendarRef.current?.setView(VIEW_MAP[view] ?? 'month');
+  }, [view]);
 
   return <div ref={rootRef} />;
 }`;
@@ -268,8 +403,13 @@ export const interactionHandlersExample = `const calendar = new Calendriery(root
 
     console.log('preview', selection.start, selection.end, selection.slots.length);
   },
-  onNavigate: (date) => console.log('navigate', date),
-  onViewChange: (view) => console.log('view', view),
+  onRangeChange: (range, view) => {
+    console.log('range', view, range.start, range.end);
+  },
+  onView: (view) => console.log('view', view),
+  onNavigate: (date, view, action) => {
+    console.log('navigate', action, view, date);
+  },
 });`;
 
 export const interactionHandlersExampleJs = `const calendar = new Calendriery(root, {
@@ -287,6 +427,11 @@ export const interactionHandlersExampleJs = `const calendar = new Calendriery(ro
 
     console.log('preview', selection.start, selection.end, selection.slots.length);
   },
-  onNavigate: (date) => console.log('navigate', date),
-  onViewChange: (view) => console.log('view', view),
+  onRangeChange: (range, view) => {
+    console.log('range', view, range.start, range.end);
+  },
+  onView: (view) => console.log('view', view),
+  onNavigate: (date, view, action) => {
+    console.log('navigate', action, view, date);
+  },
 });`;

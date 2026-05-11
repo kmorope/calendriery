@@ -246,7 +246,7 @@ body {
 .doc-code {
   margin-top: 0.75rem;
   max-width: 100%;
-  overflow-x: auto;
+  position: relative;
 }
 
 .doc-code pre {
@@ -255,7 +255,7 @@ body {
   border-radius: 11px;
   background: color-mix(in srgb, var(--doc-card) 74%, black);
   color: color-mix(in srgb, var(--doc-ink) 90%, white);
-  padding: 0.8rem;
+  padding: 2.2rem 0.8rem 0.8rem;
   overflow: auto;
   font-size: 0.79rem;
   line-height: 1.4;
@@ -372,6 +372,10 @@ body {
 .event-log small {
   font-size: 0.7rem;
   color: color-mix(in srgb, var(--doc-muted) 85%, #8899ad);
+}
+
+.demo-event-priority {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--doc-accent) 60%, transparent);
 }
 
 .framework-grid {
@@ -495,6 +499,15 @@ body {
   font-size: 0.78rem;
   padding: 0.33rem 0.58rem;
   cursor: pointer;
+}
+
+.copy-btn-floating {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+  z-index: 2;
+  padding: 0.24rem 0.5rem;
+  font-size: 0.74rem;
 }
 
 .theme-btn:hover,

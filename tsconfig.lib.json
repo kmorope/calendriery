@@ -8,5 +8,5 @@
     "outDir": "dist",
     "stripInternal": true
   },
-  "include": ["src/index.ts", "src/vanilla-calendar.ts"]
+  "include": ["src/index.ts", "src/calendriery.ts"]
 }

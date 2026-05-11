@@ -33,6 +33,27 @@ export interface CalendarTitleContext {
 
 export type CalendarInteractionEvent = MouseEvent | PointerEvent;
 export type CalendarColorMode = "light" | "dark" | "auto";
+export type CalendarNavigateAction =
+  | "prev"
+  | "next"
+  | "today"
+  | "date"
+  | "view";
+export type CalendarInlineStyle = Record<string, string | number>;
+
+export interface CalendarEventElementProps {
+  className?: string;
+  style?: CalendarInlineStyle;
+  attributes?: Record<string, string>;
+}
+
+export interface CalendarEventRenderContext {
+  event: CalendarEvent;
+  view: CalendarView;
+  locale: string;
+  range: CalendarRange;
+  defaultLabel: string;
+}
 
 export interface CalendarTheme {
   text: string;
@@ -74,11 +95,20 @@ export interface CalendarOptions {
   hourEnd?: number;
   stepMinutes?: 15 | 30 | 60;
   maxVisibleEventsPerDay?: number;
+  minDate?: Date;
+  maxDate?: Date;
   selectable?: boolean;
   colorMode?: CalendarColorMode;
   theme?: Partial<CalendarTheme>;
   messages?: Partial<CalendarMessages>;
   events?: CalendarEvent[];
+  eventRenderer?: (
+    context: CalendarEventRenderContext,
+  ) => string | Node | null | undefined;
+  eventPropGetter?: (
+    event: CalendarEvent,
+    view: CalendarView,
+  ) => CalendarEventElementProps | void;
   onEventClick?: (event: CalendarEvent, nativeEvent: MouseEvent) => void;
   onSlotClick?: (date: Date, nativeEvent: MouseEvent) => void;
   onSelectSlot?: (
@@ -94,9 +124,14 @@ export interface CalendarOptions {
     hiddenEvents: CalendarEvent[],
     nativeEvent: MouseEvent,
   ) => void;
-  onRangeChange?: (range: CalendarRange) => void;
+  onRangeChange?: (range: CalendarRange, view: CalendarView) => void;
+  onView?: (view: CalendarView) => void;
   onViewChange?: (view: CalendarView) => void;
-  onNavigate?: (date: Date) => void;
+  onNavigate?: (
+    date: Date,
+    view: CalendarView,
+    action: CalendarNavigateAction,
+  ) => void;
 }
 
 interface DayLayoutEvent {
@@ -114,10 +149,19 @@ type InternalCalendarOptions = {
   hourEnd: number;
   stepMinutes: 15 | 30 | 60;
   maxVisibleEventsPerDay: number;
+  minDate?: Date;
+  maxDate?: Date;
   selectable: boolean;
   colorMode: CalendarColorMode;
   theme: Partial<CalendarTheme>;
   messages: CalendarMessages;
+  eventRenderer?: (
+    context: CalendarEventRenderContext,
+  ) => string | Node | null | undefined;
+  eventPropGetter?: (
+    event: CalendarEvent,
+    view: CalendarView,
+  ) => CalendarEventElementProps | void;
   initialDate?: Date;
   initialView?: CalendarView;
   events?: CalendarEvent[];
@@ -136,9 +180,14 @@ type InternalCalendarOptions = {
     hiddenEvents: CalendarEvent[],
     nativeEvent: MouseEvent,
   ) => void;
-  onRangeChange?: (range: CalendarRange) => void;
+  onRangeChange?: (range: CalendarRange, view: CalendarView) => void;
+  onView?: (view: CalendarView) => void;
   onViewChange?: (view: CalendarView) => void;
-  onNavigate?: (date: Date) => void;
+  onNavigate?: (
+    date: Date,
+    view: CalendarView,
+    action: CalendarNavigateAction,
+  ) => void;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -175,7 +224,7 @@ export class Calendriery {
 
     this.options = this.makeInternalOptions(options);
 
-    this.currentDate = this.startOfDay(options.initialDate ?? new Date());
+    this.currentDate = this.clampDate(options.initialDate ?? new Date());
     this.currentView = options.initialView ?? "month";
     this.events = (options.events ?? []).map((event) => ({ ...event }));
     this.suppressNextSlotClick = false;
@@ -253,7 +302,9 @@ export class Calendriery {
     }
 
     if (nextOptions.initialDate) {
-      this.currentDate = this.startOfDay(nextOptions.initialDate);
+      this.currentDate = this.clampDate(nextOptions.initialDate);
+    } else {
+      this.currentDate = this.clampDate(this.currentDate);
     }
 
     this.applyColorMode(this.options.colorMode);
@@ -298,29 +349,35 @@ export class Calendriery {
   }
 
   public navigate(direction: "prev" | "next" | "today"): void {
+    if (!this.canNavigate(direction)) {
+      return;
+    }
+
     if (direction === "today") {
-      this.currentDate = this.startOfDay(new Date());
+      this.currentDate = this.clampDate(new Date());
       this.render();
-      this.options.onNavigate?.(this.currentDate);
+      this.options.onNavigate?.(this.currentDate, this.currentView, direction);
       return;
     }
 
     const amount = direction === "next" ? 1 : -1;
+    let nextDate: Date;
 
     if (this.currentView === "month") {
       const next = new Date(this.currentDate);
       next.setMonth(next.getMonth() + amount);
-      this.currentDate = this.startOfDay(next);
+      nextDate = this.startOfDay(next);
     } else if (this.currentView === "week") {
-      this.currentDate = this.addDays(this.currentDate, amount * 7);
+      nextDate = this.addDays(this.currentDate, amount * 7);
     } else if (this.currentView === "day") {
-      this.currentDate = this.addDays(this.currentDate, amount);
+      nextDate = this.addDays(this.currentDate, amount);
     } else {
-      this.currentDate = this.addDays(this.currentDate, amount * 30);
+      nextDate = this.addDays(this.currentDate, amount * 30);
     }
 
+    this.currentDate = this.clampDate(nextDate);
     this.render();
-    this.options.onNavigate?.(this.currentDate);
+    this.options.onNavigate?.(this.currentDate, this.currentView, direction);
   }
 
   public setView(view: CalendarView): void {
@@ -330,13 +387,15 @@ export class Calendriery {
 
     this.currentView = view;
     this.render();
+    this.options.onView?.(view);
     this.options.onViewChange?.(view);
+    this.options.onNavigate?.(this.currentDate, this.currentView, "view");
   }
 
   public setDate(date: Date): void {
-    this.currentDate = this.startOfDay(date);
+    this.currentDate = this.clampDate(date);
     this.render();
-    this.options.onNavigate?.(this.currentDate);
+    this.options.onNavigate?.(this.currentDate, this.currentView, "date");
   }
 
   public getDate(): Date {
@@ -389,7 +448,7 @@ export class Calendriery {
     this.root.append(shell);
 
     const range = this.getVisibleRange();
-    this.options.onRangeChange?.(range);
+    this.options.onRangeChange?.(range, this.currentView);
   }
 
   private renderToolbar(): HTMLElement {
@@ -399,13 +458,22 @@ export class Calendriery {
     const left = document.createElement("div");
     left.className = "vc-toolbar-group";
 
-    left.append(
-      this.makeButton(this.options.messages.today, () =>
-        this.navigate("today"),
-      ),
-      this.makeButton(this.options.messages.prev, () => this.navigate("prev")),
-      this.makeButton(this.options.messages.next, () => this.navigate("next")),
+    const todayButton = this.makeButton(this.options.messages.today, () =>
+      this.navigate("today"),
     );
+    todayButton.disabled = !this.canNavigate("today");
+
+    const prevButton = this.makeButton(this.options.messages.prev, () =>
+      this.navigate("prev"),
+    );
+    prevButton.disabled = !this.canNavigate("prev");
+
+    const nextButton = this.makeButton(this.options.messages.next, () =>
+      this.navigate("next"),
+    );
+    nextButton.disabled = !this.canNavigate("next");
+
+    left.append(todayButton, prevButton, nextButton);
 
     const title = document.createElement("h2");
     title.className = "vc-title";
@@ -642,6 +710,7 @@ export class Calendriery {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "vc-event-button";
+    this.applyEventElementProps(button, event, "month");
     if (event.color) {
       button.style.setProperty("--event-color", event.color);
     }
@@ -650,7 +719,8 @@ export class Calendriery {
       ? this.options.messages.allDay
       : this.formatTime(event.start);
 
-    button.textContent = `${startText} ${event.title}`;
+    const defaultLabel = `${startText} ${event.title}`;
+    this.applyEventContent(button, event, "month", defaultLabel);
     button.title = `${event.title} (${this.formatDateTime(event.start)} - ${this.formatDateTime(event.end)})`;
 
     button.addEventListener("click", (nativeEvent) => {
@@ -884,6 +954,7 @@ export class Calendriery {
         const eventEl = document.createElement("button");
         eventEl.type = "button";
         eventEl.className = "vc-time-event";
+        this.applyEventElementProps(eventEl, layout.event, this.currentView);
         if (layout.event.color) {
           eventEl.style.setProperty("--event-color", layout.event.color);
         }
@@ -897,7 +968,14 @@ export class Calendriery {
         eventEl.style.left = `calc(${leftPercent}% + 3px)`;
 
         eventEl.title = `${layout.event.title} (${this.formatDateTime(layout.event.start)} - ${this.formatDateTime(layout.event.end)})`;
-        eventEl.innerHTML = `<strong>${layout.event.title}</strong><span>${this.formatTime(layout.event.start)} - ${this.formatTime(layout.event.end)}</span>`;
+        const defaultLabel = `${layout.event.title} ${this.formatTime(layout.event.start)} - ${this.formatTime(layout.event.end)}`;
+        this.applyEventContent(
+          eventEl,
+          layout.event,
+          this.currentView,
+          defaultLabel,
+          `<strong>${layout.event.title}</strong><span>${this.formatTime(layout.event.start)} - ${this.formatTime(layout.event.end)}</span>`,
+        );
         eventEl.addEventListener("click", (nativeEvent) => {
           this.options.onEventClick?.(layout.event, nativeEvent);
         });
@@ -944,10 +1022,11 @@ export class Calendriery {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "vc-agenda-event";
+      this.applyEventElementProps(button, event, "agenda");
       if (event.color) {
         button.style.setProperty("--event-color", event.color);
       }
-      button.textContent = event.title;
+      this.applyEventContent(button, event, "agenda", event.title);
       button.addEventListener("click", (nativeEvent) => {
         this.options.onEventClick?.(event, nativeEvent);
       });
@@ -1211,6 +1290,134 @@ export class Calendriery {
     return date.getHours() * 60 + date.getMinutes();
   }
 
+  private applyEventContent(
+    target: HTMLElement,
+    event: CalendarEvent,
+    view: CalendarView,
+    defaultLabel: string,
+    defaultHtml?: string,
+  ): void {
+    const renderer = this.options.eventRenderer;
+    if (!renderer) {
+      if (defaultHtml) {
+        target.innerHTML = defaultHtml;
+      } else {
+        target.textContent = defaultLabel;
+      }
+      return;
+    }
+
+    const output = renderer({
+      event,
+      view,
+      locale: this.options.locale,
+      range: this.getVisibleRange(),
+      defaultLabel,
+    });
+
+    if (output === null || output === undefined) {
+      if (defaultHtml) {
+        target.innerHTML = defaultHtml;
+      } else {
+        target.textContent = defaultLabel;
+      }
+      return;
+    }
+
+    if (typeof output === "string") {
+      target.innerHTML = output;
+      return;
+    }
+
+    target.replaceChildren(output);
+  }
+
+  private applyEventElementProps(
+    element: HTMLElement,
+    event: CalendarEvent,
+    view: CalendarView,
+  ): void {
+    const props = this.options.eventPropGetter?.(event, view);
+    if (!props) {
+      return;
+    }
+
+    if (props.className?.trim()) {
+      element.classList.add(...props.className.split(/\s+/));
+    }
+
+    if (props.style) {
+      Object.entries(props.style).forEach(([key, value]) => {
+        element.style.setProperty(
+          key,
+          typeof value === "number" ? String(value) : value,
+        );
+      });
+    }
+
+    if (props.attributes) {
+      Object.entries(props.attributes).forEach(([key, value]) => {
+        element.setAttribute(key, value);
+      });
+    }
+  }
+
+  private clampDate(date: Date): Date {
+    const normalized = this.startOfDay(date);
+    if (!this.options.minDate && !this.options.maxDate) {
+      return normalized;
+    }
+
+    const minDate = this.options.minDate
+      ? this.startOfDay(this.options.minDate)
+      : undefined;
+    const maxDate = this.options.maxDate
+      ? this.startOfDay(this.options.maxDate)
+      : undefined;
+
+    if (minDate && normalized < minDate) {
+      return minDate;
+    }
+
+    if (maxDate && normalized > maxDate) {
+      return maxDate;
+    }
+
+    return normalized;
+  }
+
+  private canNavigate(direction: "prev" | "next" | "today"): boolean {
+    if (!this.options.minDate && !this.options.maxDate) {
+      return true;
+    }
+
+    const candidate = this.clampDate(this.computeNavigationCandidate(direction));
+    return candidate.getTime() !== this.currentDate.getTime();
+  }
+
+  private computeNavigationCandidate(direction: "prev" | "next" | "today"): Date {
+    if (direction === "today") {
+      return this.startOfDay(new Date());
+    }
+
+    const amount = direction === "next" ? 1 : -1;
+    if (this.currentView === "month") {
+      const next = new Date(this.currentDate);
+      next.setMonth(next.getMonth() + amount);
+      return this.startOfDay(next);
+    }
+
+    if (this.currentView === "week") {
+      return this.addDays(this.currentDate, amount * 7);
+    }
+
+    if (this.currentView === "day") {
+      return this.addDays(this.currentDate, amount);
+    }
+
+    return this.addDays(this.currentDate, amount * 30);
+  }
+
   private makeButton(label: string, onClick: () => void): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
@@ -1261,6 +1468,12 @@ export class Calendriery {
   ): InternalCalendarOptions {
     const hourStart = options.hourStart ?? 7;
     const hourEnd = options.hourEnd ?? 22;
+    const minDate = options.minDate ? this.startOfDay(options.minDate) : undefined;
+    const maxDate = options.maxDate ? this.startOfDay(options.maxDate) : undefined;
+    const normalizedMinDate =
+      minDate && maxDate && minDate > maxDate ? maxDate : minDate;
+    const normalizedMaxDate =
+      minDate && maxDate && minDate > maxDate ? minDate : maxDate;
 
     return {
       locale: options.locale ?? navigator.language ?? "en-US",
@@ -1269,6 +1482,8 @@ export class Calendriery {
       hourEnd: Math.max(hourStart + 1, hourEnd),
       stepMinutes: options.stepMinutes ?? 30,
       maxVisibleEventsPerDay: Math.max(1, options.maxVisibleEventsPerDay ?? 3),
+      minDate: normalizedMinDate,
+      maxDate: normalizedMaxDate,
       selectable: options.selectable ?? true,
       colorMode: options.colorMode ?? "auto",
       theme: options.theme ?? {},
@@ -1276,6 +1491,8 @@ export class Calendriery {
         ...DEFAULT_MESSAGES,
         ...(options.messages ?? {}),
       },
+      eventRenderer: options.eventRenderer,
+      eventPropGetter: options.eventPropGetter,
       initialDate: options.initialDate,
       initialView: options.initialView,
       events: options.events,
@@ -1285,6 +1502,7 @@ export class Calendriery {
       onSelectionPreview: options.onSelectionPreview,
       onMoreClick: options.onMoreClick,
       onRangeChange: options.onRangeChange,
+      onView: options.onView,
       onViewChange: options.onViewChange,
       onNavigate: options.onNavigate,
     };
